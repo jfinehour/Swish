@@ -472,7 +472,7 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
             <div class="field"><label for="paceCorr">Game pace <output id="gameOut">5%</output></label><input type="range" id="paceCorr" min="0" max="20" step="1" value="5">
               <span class="hint">Pace and overtime lift everyone in a game, on both teams. With Vegas lines on, high totals get more of it.</span></div>
             <div class="field"><label for="usageCorr">Teammate competition <output id="teamOut">65%</output></label><input type="range" id="usageCorr" min="0" max="85" step="5" value="65">
-              <span class="hint">Each team's box score is a fixed pie split three ways: shots, rebounds and playmaking. A player's stake in each comes from his position, so two centers fight over the same boards and two lead guards over the same touches; when one has a big night, the players in his role give some back. At 65%, two centers on one team come out around −0.1 correlated, two ball-handlers around −0.05, a guard and a big near zero, and opponents around +0.07. Every game also draws a final margin: past 15 points, starters on both sides lose minutes to the bench.</span></div>
+              <span class="hint">Each team's box score is a fixed pie split three ways: shots, rebounds and playmaking. A player's stake in each comes from his position, so two centers fight over the same boards and two lead guards over the same touches; when one has a big night, the players in his role give some back. At 65%, two centers on one team come out around −0.1 correlated, two ball-handlers around −0.05, a guard and a big near zero, and opponents around +0.07. Every game also draws a final margin: past 15 points, starters on both sides lose minutes to the bench, and within a point of a tie the game goes to overtime (about 6% of close games, fewer with a big spread), adding about 13% for starters on both teams.</span></div>
           </div>
         </details>
       </div>
@@ -558,7 +558,7 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
     <div class="outwrap" id="lsOutwrap" hidden><textarea class="out" id="lsOutText" readonly aria-label="Late swap CSV"></textarea></div>
   </section>
 </div>
-<p class="ver" id="ver">Swish v44</p>
+<p class="ver" id="ver">Swish v45</p>
 <div class="drop" id="drop" hidden>Drop salary or projection CSV</div>
 
 <script>
@@ -783,6 +783,7 @@ function playerDist(p) {
 // his projection.
 const ROLE = { PG: [0.40, 0.08, 0.52], SG: [0.62, 0.10, 0.28], SF: [0.62, 0.26, 0.12], PF: [0.40, 0.52, 0.08], C: [0.28, 0.68, 0.04] };
 var ROT_MIN = 10;
+var OT = { w: 0.9, second: 0.15, starter: 0.13, bench: 0.04 };
 var BLOW = { t: 15, s: 0.012, b: 0.02 }; // garbage time starts once the margin passes t points
 function roleMix(p) {
   const ps = (p.pos || []).filter(x => ROLE[x]); if (!ps.length) return [0.50, 0.30, 0.20];
@@ -812,7 +813,7 @@ async function simulateScores(players, { iters = 1000, seed = 1, teamW = 0, game
   // starters = each team's top five projections
   const starter = new Uint8Array(n);
   for (const t of teams) players.map((p, i) => [p, i]).filter(([p]) => p.team === t).sort((x, y) => y[0].proj - x[0].proj).slice(0, 5).forEach(([, i]) => starter[i] = 1);
-  const margin = new Float64Array(games.length);
+  const margin = new Float64Array(games.length), ot = new Uint8Array(games.length);
   // Zero-sum shares: player i's stake a[i][k] in share k, and weights w[i][k] = a·s / Σ(a·s) on his team,
   // so the share moves Σ s·a·(e − Σ w·e) = 0 fantasy points per team. a is solved so each player's
   // share variance equals usageW split by his role mix.
@@ -837,6 +838,13 @@ async function simulateScores(players, { iters = 1000, seed = 1, teamW = 0, game
       const G = gInfo[g];
       const tilt = G.teamB >= 0 ? (tS[G.teamA] - tS[G.teamB]) / Math.SQRT2 : 0;
       margin[g] = G.mean + 12 * (0.45 * tilt + 0.893 * zOf(rng)); // margin from team A's side
+      // Overtime: a game whose regulation margin lands within OT.w points of a tie goes to overtime. With
+      // the usual 12-point spread of margins that's about 6% of evenly matched games (the NBA's 5-7%) and
+      // about 4% when one side is a 10-point favorite, so close spreads get more of it. Five extra
+      // minutes: starters play most of them, so they gain about 13%, the bench about 4%; one in seven
+      // overtimes goes to a second. Each player's average is re-centered on his projection below, so
+      // overtime adds upside to the whole game rather than raising projections.
+      ot[g] = Math.abs(margin[g]) < OT.w ? (rng() < OT.second ? 2 : 1) : 0;
     }
     const o = it * n;
     if (usageW > 0) { tMean.fill(0); for (let i = 0; i < n; i++) for (let k = 0; k < K; k++) { const x = zOf(rng); e[i * K + k] = x; tMean[tIdx[i] * K + k] += w[i * K + k] * x; } }
@@ -849,6 +857,7 @@ async function simulateScores(players, { iters = 1000, seed = 1, teamW = 0, game
       let v = Math.max(0, raw - d.bias);
       const over = Math.abs(margin[gIdx[i]]) - BLOW.t;
       if (over > 0) v *= starter[i] ? 1 - Math.min(0.3, BLOW.s * over) : 1 + Math.min(0.45, BLOW.b * over);
+      else if (ot[gIdx[i]]) v *= 1 + ot[gIdx[i]] * (starter[i] ? OT.starter : OT.bench);
       data[o + i] = v;
     }
     if (performance.now() - last > 40) { onProgress && onProgress(it / iters); await tick(); last = performance.now(); }
