@@ -558,7 +558,7 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
     <div class="outwrap" id="lsOutwrap" hidden><textarea class="out" id="lsOutText" readonly aria-label="Late swap CSV"></textarea></div>
   </section>
 </div>
-<p class="ver" id="ver">Swish v45</p>
+<p class="ver" id="ver">Swish v46</p>
 <div class="drop" id="drop" hidden>Drop salary or projection CSV</div>
 
 <script>
@@ -1676,16 +1676,33 @@ function importFD(rows, fileName) {
 }
 const P_NAME = ['dkname', 'fdname', 'name', 'player', 'player name', 'playername', 'full name', 'nickname'];
 const P_PROJ = ['proj', 'projection', 'projected', 'fpts', 'proj pts', 'projected points', 'points', 'fp', 'median', 'dk proj', 'fd proj', 'dk points', 'fd points', 'ppg projection'];
-const P_OWN = ['projown', 'small field', 'own', 'own%', 'ownership', 'pown', 'pown%', 'proj own', 'projected ownership', 'own %'];
+const P_OWN = ['projown', 'small field', 'total own', 'own', 'own%', 'ownership', 'pown', 'pown%', 'proj own', 'projected ownership', 'own %'];
 const P_OWNL = ['large field', 'ownlarge', 'own large', 'large own', 'large field own', 'lf own', 'gpp own'];
 const P_CEIL = ['ceiling', 'ceil', 'upside', 'proj ceiling', 'p90', '90th'];
-const P_ID = ['dkslateid', 'dk id', 'dkid', 'fdslateid', 'fd id', 'fdid', 'id', 'playerid', 'player id'];
+const P_ID = ['dkslateid', 'dkslateid_flex', 'dk id', 'dkid', 'fdslateid', 'fd id', 'fdid', 'id', 'playerid', 'player id'];
 const pickCol = (r, list) => { for (const k of list) if (r[k] != null && r[k] !== '') return r[k]; return null; };
 const numOf = v => { if (v == null) return null; const x = parseFloat(String(v).replace(/[$,%\s]/g, '')); return isNaN(x) ? null : x; };
 
 // A projections file that also carries salary, position, team and a site ID can stand alone as a slate.
 function slateFromProjections(T, fileName) {
   const players = [];
+  // DraftKings Showdown projections: one row per player with FLEX and CPT salary, projection, ownership
+  // and IDs, and no Pos or Opp columns (one game, every slot is UTIL)
+  const SD = T.length && ['cpt salary', 'captain salary'].some(k => k in T[0]) && ['dkslateid_cpt', 'cpt id', 'captain id'].some(k => k in T[0]);
+  if (SD) {
+    const teams = [...new Set(T.map(r => (r['team'] || '').toUpperCase()).filter(Boolean))];
+    for (const r of T) {
+      const name = pickCol(r, P_NAME), id = pickCol(r, ['dkslateid_flex', 'flex id', 'dkslateid', 'id']), cptId = pickCol(r, ['dkslateid_cpt', 'cpt id', 'captain id']);
+      const salary = numOf(pickCol(r, ['salary', 'flex salary'])), cptSalary = numOf(pickCol(r, ['cpt salary', 'captain salary'])), team = (r['team'] || '').toUpperCase();
+      if (!name || !id || !cptId || !salary || !team) continue;
+      const proj = numOf(pickCol(r, P_PROJ)) ?? 0, own = numOf(pickCol(r, ['total own', ...P_OWN])) ?? 0, cptOwn = numOf(pickCol(r, ['cpt own', 'captain own', 'cpt ownership'])), ceil = numOf(pickCol(r, P_CEIL));
+      const opp = teams.find(t => t !== team) || '';
+      players.push({ key: 'p' + (players.length + 1), id: String(id), cptId: String(cptId), name: r['player'] || name, team, opp, game: opp ? [team, opp].sort().join(' v ') : team,
+        pos: [], salary, cptSalary: cptSalary || Math.round(salary * 1.5 / 50) * 50, base: proj, proj, ceil, own, baseOwn: own, cptOwn: cptOwn ?? null, ownLarge: null,
+        minExp: null, maxExp: null, status: '', lock: false, excl: false });
+    }
+    return { site: 'sd', players };
+  }
   for (const r of T) {
     const name = pickCol(r, P_NAME), id = pickCol(r, P_ID), salary = numOf(pickCol(r, ['salary', 'sal', 'dk salary', 'fd salary']));
     const team = (r['team'] || r['tm'] || '').toUpperCase(), opp = (r['opp'] || r['opponent'] || '').toUpperCase();
