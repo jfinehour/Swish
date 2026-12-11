@@ -558,7 +558,7 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
     <div class="outwrap" id="lsOutwrap" hidden><textarea class="out" id="lsOutText" readonly aria-label="Late swap CSV"></textarea></div>
   </section>
 </div>
-<p class="ver" id="ver">Swish v46</p>
+<p class="ver" id="ver">Swish v47</p>
 <div class="drop" id="drop" hidden>Drop salary or projection CSV</div>
 
 <script>
@@ -2600,13 +2600,13 @@ const CONTESTS = [
 let CT_PICK = (() => { try { return JSON.parse(localStorage.getItem('swish:ctPick')) || {}; } catch (e) { return {}; } })();
 const ctPays = c => c.payouts ? parsePayouts(c.payouts) : autoPayouts(c.entries, c.fee, { pool: c.pool, first: c.first });
 function pickedContestId() {
-  const list = CONTESTS.filter(c => c.site === S.site), want = CT_PICK[S.site];
+  const list = CONTESTS.filter(c => c.site === ctSite()), want = CT_PICK[S.site];
   if (want === 'custom' || (want && list.some(c => c.id === want))) return want;
   return list.length ? list[0].id : 'custom';
 }
 function renderContestList() {
   const sel = $('#ctPick'); if (!sel) return;
-  const list = CONTESTS.filter(c => c.site === S.site), cur = pickedContestId();
+  const list = CONTESTS.filter(c => c.site === ctSite()), cur = pickedContestId();
   sel.innerHTML = list.map(c => `<option value="${c.id}"${c.id === cur ? ' selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="custom"${cur === 'custom' ? ' selected' : ''}>Custom contest…</option>`;
   syncContestInfo();
 }
@@ -2617,8 +2617,10 @@ function syncContestInfo() {
   const pays = ctPays(c), pool = pays.reduce((a, r) => a + r.pay * (r.end - r.start + 1), 0), paid = pays[pays.length - 1].end;
   $('#ctInfo').textContent = `${money(c.fee)} entry · ${c.entries.toLocaleString()} entries · ${money(pool)} prizes · top ${paid.toLocaleString()} paid · 1st ${money(pays[0].pay)}${c.payouts ? '' : ' · payouts estimated'}`;
 }
+// Showdown runs against the same DraftKings contests as Classic (entries, fee and payouts)
+function ctSite() { return S.site === 'sd' ? 'dk' : S.site; }
 function selectedContests(st) {
-  const out = []; const id = pickedContestId(); const c = CONTESTS.find(x => x.id === id && x.site === S.site);
+  const out = []; const id = pickedContestId(); const c = CONTESTS.find(x => x.id === id && x.site === ctSite());
   if (c) out.push({ name: c.name, short: c.short, entries: c.entries, fee: c.fee, payouts: ctPays(c), source: c.payouts ? 'preset' : 'auto' });
   else {
     const entries = Math.max(2, Math.round(st.entries || 10000)), fee = Math.max(0, st.fee ?? 5);
