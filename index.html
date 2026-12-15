@@ -489,6 +489,7 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
         <div class="two">
           <div class="field"><label for="bestN">Lineups to keep</label><input type="number" id="bestN" min="1" max="150" value="20"></div>
           <div class="field"><label for="sbStack">Max stack size</label><input type="number" id="sbStack" min="2" max="8" value="4"></div>
+          <div class="field"><label for="sbGameMax">Max from one game</label><select id="sbGameMax" class="sel"><option value="auto" selected>Auto</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="any">Any</option></select></div>
         </div>
         <div class="field"><label for="sbBreadth">Search breadth</label><select id="sbBreadth" class="sel"><option value="normal" selected>Normal</option><option value="wide">Wide (off-the-board lineups, slower)</option></select>
           <span class="hint">Wide adds random-weight builds, contrarian stacks, sim-guided builds, this run's sim-optimal lineups and two-player swaps.</span></div>
@@ -497,7 +498,7 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
         <div class="field"><label for="rankBy">Pick by</label><select id="rankBy" class="sel"><option value="roi" selected>ROI</option><option value="top1">Top 1% rate</option><option value="win">Win rate</option><option value="cash">Cash rate</option><option value="winAdj">Win rate (dupe-adjusted)</option><option value="roiSolo">ROI if unique</option></select>
           <span class="hint">ROI splits each prize with the expected copies of your exact lineup, which is how popular lineups cost you. Win rate (dupe-adjusted) splits first place the same way. ROI if unique pays as if no one else had it. In contests over 2,500 entries the search ranks by robust ROI (finishes above the top 0.1% paid as if they landed there) so a few lucky wins can't decide the picks.</span></div>
         <div class="field"><span class="flabel">Teams to stack</span><div class="chips" id="sbTeams"></div>
-          <span class="hint">Pick teams to make every lineup carry at least 3 players from one of them. Max stack size caps how many any one team can have.</span></div>
+          <span class="hint">Pick teams to make every lineup carry at least 3 players from one of them. Max stack size caps how many any one team can have. Max from one game (Auto: 6 on two- and three-game slates, no limit on bigger ones) keeps a set from going all in on one game environment.</span></div>
         <span class="hint" style="font-size:12px;color:var(--muted)">Follows your Optimizer locks, excludes, max per team, min salary, min unique and max exposure.</span>
       </div>
       <div class="build"><button class="btn primary" id="bestBtn">Build best simmed lineups</button></div>
@@ -558,7 +559,7 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
     <div class="outwrap" id="lsOutwrap" hidden><textarea class="out" id="lsOutText" readonly aria-label="Late swap CSV"></textarea></div>
   </section>
 </div>
-<p class="ver" id="ver">Swish v47</p>
+<p class="ver" id="ver">Swish v48</p>
 <div class="drop" id="drop" hidden>Drop salary or projection CSV</div>
 
 <script>
@@ -639,7 +640,7 @@ function solveOne(site, rows, cfg) {
     for (let j = start; j < n; j++) {
       if (pts + bound(j, r, R) <= best + 1e-9) return;
       const p = rows[j];
-      let ok = !keyUsed.has(p.key) && p.salary <= R && (teamCnt[p.team] || 0) + (tb[p.team] || 0) < cfg.maxTeam;
+      let ok = !keyUsed.has(p.key) && p.salary <= R && (teamCnt[p.team] || 0) + (tb[p.team] || 0) < cfg.maxTeam && (!cfg.maxGame || (gameCnt[p.game] || 0) < cfg.maxGame);
       if (ok && site.showdown && p.cpt && cpt) ok = false;
       if (ok && site.showdown && !p.cpt && !cpt && r === 1) ok = false;
       if (ok && cfg.maxOwn && own + p.own > cfg.maxOwn) ok = false;
@@ -696,7 +697,7 @@ function* generate(siteKey, players, opts) {
       const noise = opts.rand ? Math.max(0.2, 1 + (opts.rng ? gaussR(opts.rng) : gauss()) * opts.rand / 100) : 1;
       return Object.assign({}, p, { v: Math.max(0.01, p.proj * (p.cpt ? 1.5 : 1) * noise), own: p.own || 0, src: p });
     });
-    const cfg = { prev, prevByKey, uniq: opts.uniq, locks, maxTeam: Math.min(site.maxTeam, opts.maxTeam || 99), minSal: opts.minSal, maxOwn: opts.maxOwn, nodeLimit: opts.nodeLimit || 3e6 };
+    const cfg = { prev, prevByKey, uniq: opts.uniq, locks, maxTeam: Math.min(site.maxTeam, opts.maxTeam || 99), maxGame: opts.maxGame || 0, minSal: opts.minSal, maxOwn: opts.maxOwn, nodeLimit: opts.nodeLimit || 3e6 };
     let res = solveOne(site, prune(site, rows, locks), cfg);
     if (!res.pick) res = solveOne(site, rows, cfg);
         if (!res.pick) { yield { error: n === 0 ? 'No valid lineup fits these settings. Loosen locks, exposure or uniqueness.' : `Stopped at ${n} lineups: no more valid lineups fit these settings.` }; return; }
@@ -1915,7 +1916,7 @@ function restore() {
 function settings() {
   const num = id => { const v = $('#' + id).value; return v === '' ? null : +v; };
   return { nLineups: num('nLineups'), uniq: num('uniq'), rand: num('rand'), maxTeam: num('maxTeam'), minSal: num('minSal'), maxOwn: num('maxOwn'), globalMax: num('globalMax'), lineType: $('#lineType').value, ceilW: num('ceilW'), smallFade: num('smallFade'), largeFade: num('largeFade'), minProjG: num('minProjG'), skipOut: $('#skipOut').checked, lateSwap: $('#lateSwap').checked, vegasAdj: $('#vegasAdj').checked, vegasW: num('vegasW'), simVegas: $('#simVegas').checked,
-    simIters: $('#simIters').value, dupMult: $('#dupMult').value, bestN: num('bestN'), passes: $('#passes').value, sbStack: num('sbStack'), sbBreadth: $('#sbBreadth').value, sbTeams: (S.sbTeams || []).slice(), rankBy: $('#rankBy').value, entries: num('entries'), fee: num('fee'), payText: $('#payText').value, sharp: num('sharp'), projConf: num('projConf'), doOpt: $('#doOpt').checked, paceCorr: num('paceCorr'), usageCorr: num('usageCorr'), corrModel: 2, uniqV2: 1, lsObj: $('#lsObj').value, lsMax: $('#lsMax').value, lsGain: num('lsGain'), lsScope: $('#lsScope').value };
+    simIters: $('#simIters').value, dupMult: $('#dupMult').value, bestN: num('bestN'), passes: $('#passes').value, sbStack: num('sbStack'), sbGameMax: $('#sbGameMax').value, sbBreadth: $('#sbBreadth').value, sbTeams: (S.sbTeams || []).slice(), rankBy: $('#rankBy').value, entries: num('entries'), fee: num('fee'), payText: $('#payText').value, sharp: num('sharp'), projConf: num('projConf'), doOpt: $('#doOpt').checked, paceCorr: num('paceCorr'), usageCorr: num('usageCorr'), corrModel: 2, uniqV2: 1, lsObj: $('#lsObj').value, lsMax: $('#lsMax').value, lsGain: num('lsGain'), lsScope: $('#lsScope').value };
 }
 
 // ===== notices =====
@@ -2753,6 +2754,12 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
   const P = Math.max(1, Math.min(5, +st.passes || 1));
   const maxStack = Math.max(2, Math.min(site.maxTeam, Math.round(st.sbStack ?? (sd ? 5 : 4))));
   const maxTeam = Math.min(site.maxTeam, st.maxTeam || 99, maxStack);
+  // Max from one game. On two- and three-game slates the sim's taste for all-in game stacks (7-1) rests
+  // on two modest same-game links, pace and overtime, whose true sizes aren't known closely: on a
+  // two-game test slate the share of 7-1 picks went from 0 to half the set as those were switched on.
+  // Auto caps those slates at 6 from one game, so a set doesn't hinge on that one assumption.
+  const nGames = new Set(pool.map(p => p.game)).size;
+  const maxGame = sd ? 0 : st.sbGameMax === 'any' ? 0 : +st.sbGameMax > 0 ? +st.sbGameMax : nGames <= 3 ? 6 : 0;
   const allowed = (st.sbTeams || []).filter(t => pool.some(p => p.team === t)), allowedSet = allowed.length ? new Set(allowed) : null;
   const STACK_MIN = 3; // with teams picked, every lineup carries at least 3 players from one of them
   const ownL = p => p.ownLarge != null ? p.ownLarge : (p.own || 0);
@@ -2765,6 +2772,7 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
     if (new Set(l.map(p => p.key)).size !== l.length) return false;
     const sal = l.reduce((a, p, j) => a + (sd && j === 0 ? p.cptSalary : p.salary), 0); if (sal > site.cap || sal < (st.minSal || 0)) return false;
     const tc = {}; for (const p of l) { tc[p.team] = (tc[p.team] || 0) + 1; if (tc[p.team] > maxTeam) return false; }
+    if (maxGame) { const gc = {}; for (const p of l) if ((gc[p.game] = (gc[p.game] || 0) + 1) > maxGame) return false; }
     if (Object.keys(tc).length < site.minTeams) return false;
     if (allowedSet && !Object.entries(tc).some(([t, n]) => n >= STACK_MIN && allowedSet.has(t))) return false;
     if (site.minGames > 1 && new Set(l.map(p => p.game)).size < site.minGames) return false;
@@ -2778,7 +2786,7 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
   let made = 0, last = performance.now(); const est = wide ? 2400 * P + 700 : 2000 * P;
   const run = async (rows, n, rand, seed, src, extraLocks) => {
     const lk = [...new Set([...locks, ...(extraLocks || [])])];
-    for (const r of generate(S.site, rows, { lineups: n, uniq: 2, rand, locks: lk, excl: [], minExp: {}, maxExp: {}, maxTeam, minSal: st.minSal || 0, nodeLimit: 2e5, rng: mulberry32(seed) })) {
+    for (const r of generate(S.site, rows, { lineups: n, uniq: 2, rand, locks: lk, excl: [], minExp: {}, maxExp: {}, maxTeam, maxGame, minSal: st.minSal || 0, nodeLimit: 2e5, rng: mulberry32(seed) })) {
       if (r.error) break; add(r.lineup.map(x => x.src), src);
       if (++made && performance.now() - last > 40) { simProgress({ from: 45, to: 60 }, Math.min(1, made / est)); await tick(); last = performance.now(); }
     }
@@ -3041,7 +3049,7 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
   const roiAvg = r => r.c.reduce((a, x) => a + x.roi, 0) / r.c.length, capAvg = r => r.c.reduce((a, x) => a + x.roiCap, 0) / r.c.length;
   const tally = xs => xs.reduce((m, x) => { const k = x.src || 'base'; m[k] = (m[k] || 0) + 1; return m; }, {});
   return { passes: P, mine: val, lineups, candidates: items.length, swaps: items.filter(x => x.src === 'swap' || x.src === 'wideswap').length, metric, wanted: N, skipped, relaxed,
-    breadth: wide ? 'wide' : 'normal', small, maxStack, teams: allowed,
+    breadth: wide ? 'wide' : 'normal', small, maxStack, maxGame, teams: allowed,
     shape: { chalk: avgOf(lineups, l => l.filter(p => ownL(p) >= 20).length), lev: avgOf(lineups, l => l.filter(p => ownL(p) < 8).length), own: avgOf(lineups, l => l.reduce((a, p) => a + ownL(p), 0)), dupes: avgOf(val, r => r.c[0].dupes || 0), dupesMine: mineVal.length ? avgOf(mineVal, r => r.c[0].dupes || 0) : null, pivots: avgOf(lineups, l => { const ks = new Set(l.map(p => p.key)); return pivotOf.filter(x => !ks.has(x.p.key) && x.alts.some(q => ks.has(q.key))).length; }) }, pivotList: pivotOf.map(x => [x.p.name, x.alts.map(q => q.name)]), srcCounts: tally(ord.map(i => picked[i])), srcPool: tally(items),
     fromYours: lineups.filter(l => yours.has(sigOf(l))).length, yoursCount: mineNow.length,
     screenRoi: avgOf(inSample, roiAvg), freshRoi: avgOf(val, roiAvg), freshCap: avgOf(val, capAvg), poolRoi: avgOf(scr, roiAvg), oosIters: Math.min(4000, iters * 3),
@@ -3186,7 +3194,7 @@ function renderSim() {
     }
     const SET = BUILT ? { mine: B.mine, lineups: B.lineups } : { mine: R.mine, lineups: R.mineLineups };
     if (!BUILT && R.mineStale) note.innerHTML += `<div class="simnote"><b>You rebuilt your lineups after this run.</b> These results are for the previous set. Run the simulation again to score the new ones.</div>`;
-    if (BUILT) note.innerHTML += `<div class="simnote">Picked ${SET.lineups.length} of ${B.candidates} candidates${B.passes > 1 ? `, scored over ${B.passes} passes` : ''} (${B.swaps || 0} of them player-swap improvements) by <b>${({ roi: 'ROI (prizes split with expected duplicates)', top1: 'top 1% rate', win: 'win rate', cash: 'cash rate', winAdj: 'win rate (dupe-adjusted)', roiSolo: 'ROI if unique' })[B.metric] || 'ROI'}</b>${B.teams && B.teams.length ? `, stacking ${B.teams.join('/')}` : ''}${B.maxStack ? `, max ${B.maxStack} from a team` : ''}${B.yoursCount ? ` (the pool included your ${B.yoursCount} Optimizer lineups; ${B.fromYours} made the cut)` : ''}${B.relaxed ? `. To fill all ${B.wanted} it had to loosen your limits (${['', 'one more shared player', 'more exposure and shared players', 'exposure and overlap limits lifted'][B.relaxed]})` : ''}${SET.lineups.length < B.wanted ? `. Only ${SET.lineups.length} fit your settings` : ''}. As in Gridlock, the candidate pool is fixed for a given slate and settings, while each run draws fresh replays and a fresh opponent field, so picks shift a little between runs rather than completely. The leaders are re-tested twice on new replays and fields before the final cut, so a lineup has to keep scoring well rather than get lucky once. The numbers below come from a separate check with its own field and ${(B.oosIters || 0).toLocaleString()} fresh replays: <b>${sgnPct(B.freshRoi)}</b> average ROI (robust ROI ${sgnPct(B.freshCap)}, which pays any top-0.1% finish as if it landed exactly there).${B.mineFreshRoi != null ? ` <b>Your Optimizer lineups in the same check: ${sgnPct(B.mineFreshRoi)}</b> (robust ${sgnPct(B.mineFreshCap)}).` : ''} The whole candidate pool averaged ${sgnPct(B.poolRoi)}.${B.shape ? `<br><b>Shape:</b> picks average ${B.shape.chalk.toFixed(1)} chalk players (20%+ owned) and ${B.shape.lev.toFixed(1)} leverage spots (under 8%), ${B.shape.own.toFixed(0)}% total ownership against the field's ${S.sim && S.sim.fieldAvg ? S.sim.fieldAvg.own.toFixed(0) + '%' : '—'}, and an expected <b>${(B.shape.dupes || 0).toFixed(1)}</b> other entrants holding the same lineup${B.shape.dupesMine != null ? ` (your Optimizer lineups: ${B.shape.dupesMine.toFixed(1)})` : ''}.${B.small ? ` Small field: the pool is built around the chalk, and ${B.shape.pivots != null ? B.shape.pivots.toFixed(1) : 0} spots per lineup on average swap a popular player for a look-alike (same position and salary range, similar ceiling, good game); the sim decides which swaps are worth it.${B.pivotList && B.pivotList.length ? ` Pivots considered: ${B.pivotList.slice(0, 6).map(([c, a]) => `${esc(c)} → ${a.map(esc).join(' / ')}`).join('; ')}.` : ''}` : ''}` : ''}${B.breadth === 'wide' && B.srcCounts ? (() => { const L = { base: 'standard builds', pivot: 'chalk pivots', yours: 'your lineups', swap: 'swaps', random: 'random-weight builds', contrarian: 'contrarian stacks', optimal: 'sim-optimal seeds', guided: 'sim-guided builds', wideswap: 'wide swaps' }; const offK = ['random', 'contrarian', 'optimal', 'guided', 'wideswap']; const off = offK.reduce((a, k) => a + (B.srcCounts[k] || 0), 0); const fmt = o => Object.entries(o).map(([k, v]) => `${v} ${L[k] || k}`).join(', '); return `<br><b>Wide search:</b> ${off} of ${SET.lineups.length} picks came from off-the-board sources (${fmt(B.srcCounts)}), from ${B.candidates.toLocaleString()} candidates scored (${fmt(B.srcPool)}).`; })() : ''}</div>`;
+    if (BUILT) note.innerHTML += `<div class="simnote">Picked ${SET.lineups.length} of ${B.candidates} candidates${B.passes > 1 ? `, scored over ${B.passes} passes` : ''} (${B.swaps || 0} of them player-swap improvements) by <b>${({ roi: 'ROI (prizes split with expected duplicates)', top1: 'top 1% rate', win: 'win rate', cash: 'cash rate', winAdj: 'win rate (dupe-adjusted)', roiSolo: 'ROI if unique' })[B.metric] || 'ROI'}</b>${B.teams && B.teams.length ? `, stacking ${B.teams.join('/')}` : ''}${B.maxStack ? `, max ${B.maxStack} from a team` : ''}${B.maxGame ? `, max ${B.maxGame} from a game` : ''}${B.yoursCount ? ` (the pool included your ${B.yoursCount} Optimizer lineups; ${B.fromYours} made the cut)` : ''}${B.relaxed ? `. To fill all ${B.wanted} it had to loosen your limits (${['', 'one more shared player', 'more exposure and shared players', 'exposure and overlap limits lifted'][B.relaxed]})` : ''}${SET.lineups.length < B.wanted ? `. Only ${SET.lineups.length} fit your settings` : ''}. As in Gridlock, the candidate pool is fixed for a given slate and settings, while each run draws fresh replays and a fresh opponent field, so picks shift a little between runs rather than completely. The leaders are re-tested twice on new replays and fields before the final cut, so a lineup has to keep scoring well rather than get lucky once. The numbers below come from a separate check with its own field and ${(B.oosIters || 0).toLocaleString()} fresh replays: <b>${sgnPct(B.freshRoi)}</b> average ROI (robust ROI ${sgnPct(B.freshCap)}, which pays any top-0.1% finish as if it landed exactly there).${B.mineFreshRoi != null ? ` <b>Your Optimizer lineups in the same check: ${sgnPct(B.mineFreshRoi)}</b> (robust ${sgnPct(B.mineFreshCap)}).` : ''} The whole candidate pool averaged ${sgnPct(B.poolRoi)}.${B.shape ? `<br><b>Shape:</b> picks average ${B.shape.chalk.toFixed(1)} chalk players (20%+ owned) and ${B.shape.lev.toFixed(1)} leverage spots (under 8%), ${B.shape.own.toFixed(0)}% total ownership against the field's ${S.sim && S.sim.fieldAvg ? S.sim.fieldAvg.own.toFixed(0) + '%' : '—'}, and an expected <b>${(B.shape.dupes || 0).toFixed(1)}</b> other entrants holding the same lineup${B.shape.dupesMine != null ? ` (your Optimizer lineups: ${B.shape.dupesMine.toFixed(1)})` : ''}.${B.small ? ` Small field: the pool is built around the chalk, and ${B.shape.pivots != null ? B.shape.pivots.toFixed(1) : 0} spots per lineup on average swap a popular player for a look-alike (same position and salary range, similar ceiling, good game); the sim decides which swaps are worth it.${B.pivotList && B.pivotList.length ? ` Pivots considered: ${B.pivotList.slice(0, 6).map(([c, a]) => `${esc(c)} → ${a.map(esc).join(' / ')}`).join('; ')}.` : ''}` : ''}` : ''}${B.breadth === 'wide' && B.srcCounts ? (() => { const L = { base: 'standard builds', pivot: 'chalk pivots', yours: 'your lineups', swap: 'swaps', random: 'random-weight builds', contrarian: 'contrarian stacks', optimal: 'sim-optimal seeds', guided: 'sim-guided builds', wideswap: 'wide swaps' }; const offK = ['random', 'contrarian', 'optimal', 'guided', 'wideswap']; const off = offK.reduce((a, k) => a + (B.srcCounts[k] || 0), 0); const fmt = o => Object.entries(o).map(([k, v]) => `${v} ${L[k] || k}`).join(', '); return `<br><b>Wide search:</b> ${off} of ${SET.lineups.length} picks came from off-the-board sources (${fmt(B.srcCounts)}), from ${B.candidates.toLocaleString()} candidates scored (${fmt(B.srcPool)}).`; })() : ''}</div>`;
     const rows = SET.mine.map((r, i) => ({ ...r, i, l: SET.lineups[i], proj: SET.lineups[i].reduce((a, p, j) => a + p.proj * (site.showdown && j === 0 ? 1.5 : 1), 0) }));
     const CT = R.contests; const val = (r, k) => { if (k === 'i') return -r.i; const m = /^c(\d+)\.(\w+)$/.exec(k); return m ? (r.c[+m[1]] ? r.c[+m[1]][m[2]] : null) : r[k]; };
     const avg = k => rows.reduce((a, r) => a + val(r, k), 0) / rows.length;
