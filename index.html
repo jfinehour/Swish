@@ -469,8 +469,10 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
         <span class="hint" style="font-size:12px;color:var(--muted);margin-top:-8px">High totals swing together more, and big spreads raise the chance of a blowout that sits starters. Needs lines from the Optimizer tab.</span>
         <details class="adv"><summary>Correlation</summary>
           <div class="form">
-            <div class="field"><label for="paceCorr">Game pace <output id="gameOut">5%</output></label><input type="range" id="paceCorr" min="0" max="20" step="1" value="5">
-              <span class="hint">Pace and overtime lift everyone in a game, on both teams. With Vegas lines on, high totals get more of it.</span></div>
+            <div class="field"><label for="paceCorr">Game pace <output id="gameOut">2%</output></label><input type="range" id="paceCorr" min="0" max="20" step="1" value="2">
+              <span class="hint">Pace lifts or sinks everyone in a game, on both teams. With Vegas lines on, high totals get more of it.</span></div>
+            <div class="field"><label for="teamCorr">Team swing <output id="teamSwOut">3%</output></label><input type="range" id="teamCorr" min="0" max="10" step="1" value="3">
+              <span class="hint">A team's own good or bad night (one team shoots 55% while the other shoots 40%). At these defaults a game's fantasy total swings about 7% and the two teams' totals correlate about 0.35, in line with how NBA scores vary around the Vegas total and spread. Higher pace or lower team swing make whole-game stacks look better.</span></div>
             <div class="field"><label for="usageCorr">Teammate competition <output id="teamOut">65%</output></label><input type="range" id="usageCorr" min="0" max="85" step="5" value="65">
               <span class="hint">Each team's box score is a fixed pie split three ways: shots, rebounds and playmaking. A player's stake in each comes from his position, so two centers fight over the same boards and two lead guards over the same touches; when one has a big night, the players in his role give some back. At 65%, two centers on one team come out around −0.1 correlated, two ball-handlers around −0.05, a guard and a big near zero, and opponents around +0.07. Every game also draws a final margin: past 15 points, starters on both sides lose minutes to the bench, and within a point of a tie the game goes to overtime (about 6% of close games, fewer with a big spread), adding about 13% for starters on both teams.</span></div>
           </div>
@@ -559,7 +561,7 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
     <div class="outwrap" id="lsOutwrap" hidden><textarea class="out" id="lsOutText" readonly aria-label="Late swap CSV"></textarea></div>
   </section>
 </div>
-<p class="ver" id="ver">Swish v48</p>
+<p class="ver" id="ver">Swish v49</p>
 <div class="drop" id="drop" hidden>Drop salary or projection CSV</div>
 
 <script>
@@ -807,7 +809,7 @@ async function simulateScores(players, { iters = 1000, seed = 1, teamW = 0, game
     const tot = games.map(g => { const t = players.find(p => p.game === g); const v = t && vegas[t.team]; return v && v.total ? v.total : null; });
     const known = tot.filter(x => x); const avg = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 0;
     games.forEach((g, gi) => {
-      if (tot[gi] && avg) gw2[gi] = Math.min(0.15, Math.max(0.02, gameW * Math.pow(tot[gi] / avg, 3)));
+      if (tot[gi] && avg) gw2[gi] = Math.min(3 * gameW, Math.max(0.25 * gameW, gameW * Math.pow(tot[gi] / avg, 3)));
       const v = vegas[teams[gInfo[gi].teamA]]; if (v && v.spread != null) gInfo[gi].mean = -v.spread;
     });
   }
@@ -1897,7 +1899,7 @@ function restore() {
   S.bank = store.get('bank') || {};
   const st = store.get('settings');
   // correlation sliders were re-based in v33 (role-share model); older saved values don't carry over
-  if (st && st.corrModel !== 2) { delete st.paceCorr; delete st.usageCorr; }
+  if (st && st.corrModel !== 3) { delete st.paceCorr; delete st.teamCorr; if (st.corrModel !== 2) delete st.usageCorr; }
   if (st && !st.uniqV2) { if (+st.uniq === 2) st.uniq = ''; }
   if (st) { S.sbTeams = Array.isArray(st.sbTeams) ? st.sbTeams : []; delete st.sbTeams; if (st.rankBy === 'true') st.rankBy = 'roi'; if (st.rankBy === 'winSolo') st.rankBy = 'win'; if (!['roi', 'top1', 'win', 'cash', 'winAdj', 'roiSolo'].includes(st.rankBy)) st.rankBy = 'roi'; }
   if (st) for (const [k, v] of Object.entries(st)) { const el = document.getElementById(k); if (!el || v == null) continue; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; }
@@ -1916,7 +1918,7 @@ function restore() {
 function settings() {
   const num = id => { const v = $('#' + id).value; return v === '' ? null : +v; };
   return { nLineups: num('nLineups'), uniq: num('uniq'), rand: num('rand'), maxTeam: num('maxTeam'), minSal: num('minSal'), maxOwn: num('maxOwn'), globalMax: num('globalMax'), lineType: $('#lineType').value, ceilW: num('ceilW'), smallFade: num('smallFade'), largeFade: num('largeFade'), minProjG: num('minProjG'), skipOut: $('#skipOut').checked, lateSwap: $('#lateSwap').checked, vegasAdj: $('#vegasAdj').checked, vegasW: num('vegasW'), simVegas: $('#simVegas').checked,
-    simIters: $('#simIters').value, dupMult: $('#dupMult').value, bestN: num('bestN'), passes: $('#passes').value, sbStack: num('sbStack'), sbGameMax: $('#sbGameMax').value, sbBreadth: $('#sbBreadth').value, sbTeams: (S.sbTeams || []).slice(), rankBy: $('#rankBy').value, entries: num('entries'), fee: num('fee'), payText: $('#payText').value, sharp: num('sharp'), projConf: num('projConf'), doOpt: $('#doOpt').checked, paceCorr: num('paceCorr'), usageCorr: num('usageCorr'), corrModel: 2, uniqV2: 1, lsObj: $('#lsObj').value, lsMax: $('#lsMax').value, lsGain: num('lsGain'), lsScope: $('#lsScope').value };
+    simIters: $('#simIters').value, dupMult: $('#dupMult').value, bestN: num('bestN'), passes: $('#passes').value, sbStack: num('sbStack'), sbGameMax: $('#sbGameMax').value, sbBreadth: $('#sbBreadth').value, sbTeams: (S.sbTeams || []).slice(), rankBy: $('#rankBy').value, entries: num('entries'), fee: num('fee'), payText: $('#payText').value, sharp: num('sharp'), projConf: num('projConf'), doOpt: $('#doOpt').checked, paceCorr: num('paceCorr'), teamCorr: num('teamCorr'), usageCorr: num('usageCorr'), corrModel: 3, uniqV2: 1, lsObj: $('#lsObj').value, lsMax: $('#lsMax').value, lsGain: num('lsGain'), lsScope: $('#lsScope').value };
 }
 
 // ===== notices =====
@@ -2662,7 +2664,7 @@ async function runSim(mode, lineupsOverride) {
     // confidence pulls unboosted projections toward salary value; your boosts then apply in full
     const simPool = truthPool(fieldPool, (st.projConf ?? 30) / 100).map(p => { const f = boostF(p); return f === 1 ? p : { ...p, proj: p.proj * f, ceil: p.ceil ? p.ceil * f : p.ceil }; });
     const runSeed = Math.floor(Math.random() * 1e9);
-    const sim = await simulateScores(simPool, { iters, seed: runSeed, teamW: 0, gameW: (st.paceCorr ?? 5) / 100, usageW: (st.usageCorr ?? 65) / 100, vegas: vmap, onProgress: prog('sim') });
+    const sim = await simulateScores(simPool, { iters, seed: runSeed, teamW: (st.teamCorr ?? 3) / 100, gameW: (st.paceCorr ?? 2) / 100, usageW: (st.usageCorr ?? 65) / 100, vegas: vmap, onProgress: prog('sim') });
     let opt = null;
     if (st.doOpt) {
       msg('Finding the optimal lineup in each replay…');
@@ -2888,7 +2890,7 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
   const passSims = [sim], passFields = [field];
   for (let pp = 1; pp < P; pp++) {
     msg(`Stage 1 of 4: preparing pass ${pp + 1} of ${P}…`);
-    passSims.push(await simulateScores(simPool, { iters, seed: runSeed + 1000 * pp, teamW: 0, gameW: (st.paceCorr ?? 5) / 100, usageW: (st.usageCorr ?? 65) / 100, vegas: vmap }));
+    passSims.push(await simulateScores(simPool, { iters, seed: runSeed + 1000 * pp, teamW: (st.teamCorr ?? 3) / 100, gameW: (st.paceCorr ?? 2) / 100, usageW: (st.usageCorr ?? 65) / 100, vegas: vmap }));
     passFields.push(await buildField(S.site, fieldPool, { seed: (runSeed % 100000) + 7 + pp, entries: maxEntries, sharpShare: (st.sharp ?? 35) / 100 }));
   }
   const KS = ['roi', 'roiCap', 'roiSolo', 'cash', 'top1', 'win', 'winSolo', 'winRaw', 'avgPay', 'dupes'];
@@ -2929,7 +2931,7 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
   // Re-testing (successive halving). Picking the top few of ~1,500 lineups on one set of replays mostly
   // picks the luckiest: their ROI falls by a third or more on fresh replays. So the leaders are re-scored
   // on independent replays and fields, and each lineup's numbers are the average of everything it has run.
-  const simOpts = { teamW: 0, gameW: (st.paceCorr ?? 5) / 100, usageW: (st.usageCorr ?? 65) / 100, vegas: vmap };
+  const simOpts = { teamW: (st.teamCorr ?? 3) / 100, gameW: (st.paceCorr ?? 2) / 100, usageW: (st.usageCorr ?? 65) / 100, vegas: vmap };
   const mkCtx = async (k, it) => ({ w: it / iters, sim: await simulateScores(simPool, { iters: it, seed: runSeed + 7001 * k, ...simOpts }),
     field: await buildField(S.site, fieldPool, { seed: (runSeed % 100000) + 300 + k, entries: maxEntries, sharpShare: (st.sharp ?? 35) / 100, reuse: field }) });
   const mergeR = (a, b, wa, wb) => ({ ...a, c: a.c.map((c, ci) => { const x = { ...c }; KS.forEach(k => { x[k] = (c[k] * wa + b.c[ci][k] * wb) / (wa + wb); }); return x; }) });
@@ -3038,7 +3040,7 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
   // picks are then ordered by that check, since the search ranking carries its own luck.
   msg(`Stage 4 of 4: checking the ${picked.length} picks${mineNow.length ? ' and your lineups' : ''} on a fresh field and fresh replays…`);
   const oosField = await buildField(S.site, fieldPool, { seed: (runSeed % 100000) + 99, entries: maxEntries, sharpShare: (st.sharp ?? 35) / 100, onProgress: f => simProgress({ from: 89, to: 92 }, f) });
-  const simC = await simulateScores(simPool, { iters: Math.min(4000, iters * 3), seed: runSeed + 202, teamW: 0, gameW: (st.paceCorr ?? 5) / 100, usageW: (st.usageCorr ?? 65) / 100, vegas: vmap });
+  const simC = await simulateScores(simPool, { iters: Math.min(4000, iters * 3), seed: runSeed + 202, teamW: (st.teamCorr ?? 3) / 100, gameW: (st.paceCorr ?? 2) / 100, usageW: (st.usageCorr ?? 65) / 100, vegas: vmap });
   const both = await contestSimMulti(S.site, simC, keysOf(picked.map(x => x.l).concat(mineNow)), oosField, contests, f => simProgress({ from: 92, to: 100 }, f));
   let val = both.slice(0, picked.length); const mineVal = both.slice(picked.length);
   // order by everything known about each pick: its search re-tests plus this check
@@ -3314,11 +3316,11 @@ $('#vegasW').addEventListener('input', () => { syncVegasW(); renderPool(); });
 $('#vegasAdj').addEventListener('change', () => { syncVegasW(); renderPool(); });
 $('#ctPick').addEventListener('change', () => { CT_PICK[S.site] = $('#ctPick').value; try { localStorage.setItem('swish:ctPick', JSON.stringify(CT_PICK)); } catch (x) {} syncContestInfo(); });
 $('#goSim').addEventListener('click', () => { S.mainView = 'sim'; S.simTab = 'mine'; renderSim(); scrollTo({ top: 0 }); runSim(); });
-[['sharp', 'sharpOut'], ['projConf', 'projConfOut'], ['paceCorr', 'gameOut'], ['usageCorr', 'teamOut']].forEach(([i, o]) => { const f = () => $('#' + o).textContent = $('#' + i).value + '%'; $('#' + i).addEventListener('input', f); f(); });
+[['sharp', 'sharpOut'], ['projConf', 'projConfOut'], ['paceCorr', 'gameOut'], ['teamCorr', 'teamSwOut'], ['usageCorr', 'teamOut']].forEach(([i, o]) => { const f = () => $('#' + o).textContent = $('#' + i).value + '%'; $('#' + i).addEventListener('input', f); f(); });
 
 restore();
 $('#randOut').textContent = $('#rand').value + '%';
-[['sharp', 'sharpOut'], ['projConf', 'projConfOut'], ['paceCorr', 'gameOut'], ['usageCorr', 'teamOut']].forEach(([i, o]) => $('#' + o).textContent = $('#' + i).value + '%');
+[['sharp', 'sharpOut'], ['projConf', 'projConfOut'], ['paceCorr', 'gameOut'], ['teamCorr', 'teamSwOut'], ['usageCorr', 'teamOut']].forEach(([i, o]) => $('#' + o).textContent = $('#' + i).value + '%');
 syncVegasW();
 syncLineType();
 render();
