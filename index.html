@@ -561,7 +561,7 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
     <div class="outwrap" id="lsOutwrap" hidden><textarea class="out" id="lsOutText" readonly aria-label="Late swap CSV"></textarea></div>
   </section>
 </div>
-<p class="ver" id="ver">Swish v50</p>
+<p class="ver" id="ver">Swish v51</p>
 <div class="drop" id="drop" hidden>Drop salary or projection CSV</div>
 
 <script>
@@ -1299,7 +1299,10 @@ async function contestSimMulti(siteKey, sim, mine, field, contests, onProgress, 
   const CS = contests.map(c => {
     const pay = payoutArray(c.payouts); const paidMax = pay.length - 2;
     const cumPay = new Float64Array(pay.length + 1); for (let k = 1; k < pay.length; k++) cumPay[k] = cumPay[k - 1] + pay[k];
-    return { fee: c.fee, paidMax, cumPay, E: Math.max(0, c.entries - 1), top1: Math.max(1, c.entries * 0.01), top10: Math.max(1, c.entries * 0.1), capRank: Math.max(1, Math.round(c.entries * 0.001)) };
+    const top01 = Math.max(1, Math.round(c.entries * 0.001)), t1 = Math.max(1, Math.round(c.entries * 0.01)), t10 = Math.max(1, Math.round(c.entries * 0.1));
+    // average prize in each finish band (top 0.1% / to 1% / to 10% / rest of the paid places), for the smoothed ROI
+    const bandAvg = [[1, top01], [top01 + 1, t1], [t1 + 1, t10], [t10 + 1, Math.max(t10, paidMax)]].map(([a, b]) => { const hi = Math.min(b, paidMax); return hi < a ? 0 : (cumPay[hi] - cumPay[a - 1]) / (b - a + 1); });
+    return { fee: c.fee, paidMax, cumPay, E: Math.max(0, c.entries - 1), top1: Math.max(1, c.entries * 0.01), top10: Math.max(1, c.entries * 0.1), capRank: top01, b01: top01, b1: t1, b10: t10, bandAvg };
   });
   const payRange = (C, a, b) => { const hi = Math.min(b, C.paidMax); return hi < a ? 0 : (C.cumPay[hi] - C.cumPay[a - 1]) / (b - a + 1); };
   const fCols = field.lineups.map(l => l.keys.map(k => sim.idx.get(k)));
@@ -1322,7 +1325,7 @@ async function contestSimMulti(siteKey, sim, mine, field, contests, onProgress, 
   const dupX = mine.map((l, m) => CS.map(C => { const det = mDup[m] * C.E, lam = C.E * mP[m]; const extra = Math.max(0, lam - det) * mult + det * (mult - 1);
     return { total: det + extra, sup: dupSupport(extra) }; }));
   const M = mine.length, F = fCols.length, N = sim.iters;
-  const res = mine.map(l => ({ scores: new Float32Array(N), c: CS.map(() => ({ paySolo: 0, winSolo: 0, winRaw: 0, payCap: 0, payout: 0, cash: 0, top1: 0, win: 0, rankSum: 0, bk: { win: 0, top1: 0, top10: 0, cash: 0 }, topN: 0, topSum: new Float64Array(l.length) })) }));
+  const res = mine.map(l => ({ scores: new Float32Array(N), c: CS.map(() => ({ band: [0, 0, 0, 0], paySolo: 0, winSolo: 0, winRaw: 0, payCap: 0, payout: 0, cash: 0, top1: 0, win: 0, rankSum: 0, bk: { win: 0, top1: 0, top10: 0, cash: 0 }, topN: 0, topSum: new Float64Array(l.length) })) }));
   const fs = new Float64Array(F), order = new Uint32Array(F), cum = new Float64Array(F);
   let last = performance.now();
   for (let it = 0; it < N; it++) {
@@ -1368,6 +1371,7 @@ async function contestSimMulti(siteKey, sim, mine, field, contests, onProgress, 
           }
         }
         r.rankSum += rank; r.payout += p;
+        if (rank <= C.paidMax) r.band[rank <= C.b01 ? 0 : rank <= C.b1 ? 1 : rank <= C.b10 ? 2 : 3]++;
         // 'solo' payout: as if nobody else entered this exact lineup (ties with other lineups still split)
         const soloEnd = Math.max(rank, Math.round(above + Math.max(0, tied - mDup[m] * C.E)) + 1);
         r.paySolo += payRange(C, rank, soloEnd); if (above < 0.5) r.winSolo += 1 / Math.max(1, soloEnd - rank + 1);
@@ -1384,7 +1388,10 @@ async function contestSimMulti(siteKey, sim, mine, field, contests, onProgress, 
   return res.map((R, m) => {
     const s = Array.from(R.scores).sort((a, b) => a - b); const q = x => s[Math.min(N - 1, Math.floor(x * N))];
     return { mean: s.reduce((a, b) => a + b, 0) / N, p10: q(0.1), p50: q(0.5), p90: q(0.9), p99: q(0.99),
-      c: R.c.map((r, ci) => { const avgPay = r.payout / N, fee = CS[ci].fee; return { avgPay, roi: fee ? (avgPay - fee) / fee * 100 : 0, roiCap: fee ? (r.payCap / N - fee) / fee * 100 : 0, roiSolo: fee ? (r.paySolo / N - fee) / fee * 100 : 0, winSolo: r.winSolo / N * 100, winRaw: r.winRaw / N * 100, dupes: dupX[m][ci].total,
+      c: R.c.map((r, ci) => { const avgPay = r.payout / N, fee = CS[ci].fee; return { avgPay, roi: fee ? (avgPay - fee) / fee * 100 : 0, roiCap: fee ? (r.payCap / N - fee) / fee * 100 : 0, roiSolo: fee ? (r.paySolo / N - fee) / fee * 100 : 0,
+        // smoothed ROI (as in Gridlock): every finish in a band pays that band's average prize, so a couple of
+        // lucky 1st places no longer decide it; this lineup's duplicate cost is applied in proportion
+        roiSmooth: fee ? ((r.band.reduce((a, b, k) => a + b * CS[ci].bandAvg[k], 0) / N) * (r.paySolo > 0 ? r.payout / r.paySolo : 1) - fee) / fee * 100 : 0, winSolo: r.winSolo / N * 100, winRaw: r.winRaw / N * 100, dupes: dupX[m][ci].total,
         cash: r.cash / N * 100, top1: r.top1 / N * 100, win: r.win / N * 100, avgRank: r.rankSum / N,
         bk: { win: r.bk.win / N, top1: r.bk.top1 / N, top10: r.bk.top10 / N, cash: r.bk.cash / N },
         dups: dupX[m][ci].total, topN: r.topN, topAvg: r.topN ? Array.from(r.topSum, x => x / r.topN) : null }; }) };
@@ -2893,7 +2900,7 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
     passSims.push(await simulateScores(simPool, { iters, seed: runSeed + 1000 * pp, teamW: (st.teamCorr ?? 3) / 100, gameW: (st.paceCorr ?? 2) / 100, usageW: (st.usageCorr ?? 65) / 100, vegas: vmap }));
     passFields.push(await buildField(S.site, fieldPool, { seed: (runSeed % 100000) + 7 + pp, entries: maxEntries, sharpShare: (st.sharp ?? 35) / 100 }));
   }
-  const KS = ['roi', 'roiCap', 'roiSolo', 'cash', 'top1', 'win', 'winSolo', 'winRaw', 'avgPay', 'dupes'];
+  const KS = ['roi', 'roiCap', 'roiSmooth', 'roiSolo', 'cash', 'top1', 'win', 'winSolo', 'winRaw', 'avgPay', 'dupes'];
   const evalMany = async (keys, from, to) => {
     let acc = null;
     for (let pp = 0; pp < P; pp++) {
@@ -2916,15 +2923,15 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
   const zs = contests.map((c, ci) => {
     const st2 = xs => { const m = xs.reduce((a, v) => a + v, 0) / xs.length; const sd = Math.sqrt(xs.reduce((a, v) => a + (v - m) ** 2, 0) / xs.length) || 1; return { m, sd }; };
     const soft = (k, q) => { const v = scr.map(r => r.c[ci][k]).sort((x, y) => x - y), lo = v[Math.floor(v.length * q)], hi = v[Math.min(v.length - 1, Math.floor(v.length * (1 - q)))]; return x => x > hi ? hi + 0.15 * (x - hi) : x < lo ? lo + 0.15 * (x - lo) : x; };
-    const cR = soft(RK, 0.05), cS = soft('roiSolo', 0.05), cT = soft('roi', 0.01);
-    return { cR, cS, cT, roi: st2(scr.map(r => cR(r.c[ci][RK]))), solo: st2(scr.map(r => cS(r.c[ci].roiSolo))), tru: st2(scr.map(r => cT(r.c[ci].roi))), cash: st2(scr.map(r => r.c[ci].cash)), top1: st2(scr.map(r => r.c[ci].top1)), win: st2(scr.map(r => r.c[ci].winRaw)), winA: st2(scr.map(r => r.c[ci].win)) };
+    const cR = soft(RK, 0.05), cS = soft('roiSolo', 0.05), cT = soft('roi', 0.01), cM = soft('roiSmooth', 0.02);
+    return { cR, cS, cT, cM, sm: st2(scr.map(r => cM(r.c[ci].roiSmooth))), roi: st2(scr.map(r => cR(r.c[ci][RK]))), solo: st2(scr.map(r => cS(r.c[ci].roiSolo))), tru: st2(scr.map(r => cT(r.c[ci].roi))), cash: st2(scr.map(r => r.c[ci].cash)), top1: st2(scr.map(r => r.c[ci].top1)), win: st2(scr.map(r => r.c[ci].winRaw)), winA: st2(scr.map(r => r.c[ci].win)) };
   });
   const score = r => r.c.reduce((a, x, ci) => {
     const Z = zs[ci], z = (v, s) => (v - s.m) / s.sd;
     // ROI and Win rate split prizes with the field's copies of the lineup (ownership's real cost in a
     // single-entry contest); the 'ignoring duplicates' versions pay as if no one else had it, as Gridlock does.
-    const zr = z(Z.cR(x[RK]), Z.roi), zt = z(Z.cT(x.roi), Z.tru), z1 = z(x.top1, Z.top1);
-    return a + (metric === 'cash' ? z(x.cash, Z.cash) : metric === 'top1' ? z1 : metric === 'win' ? z(x.winRaw, Z.win) + 0.02 * z1 : metric === 'winAdj' ? z(x.win, Z.winA) + 0.02 * zr : metric === 'roiSolo' ? z(Z.cS(x.roiSolo), Z.solo) : metric === 'true' ? zt : zr);
+    const zr = z(Z.cR(x[RK]), Z.roi), zt = z(Z.cT(x.roi), Z.tru), z1 = z(x.top1, Z.top1), zm = z(Z.cM(x.roiSmooth), Z.sm);
+    return a + (metric === 'cash' ? z(x.cash, Z.cash) : metric === 'top1' ? z1 : metric === 'win' ? z(x.winRaw, Z.win) + 0.02 * z1 : metric === 'winAdj' ? z(x.win, Z.winA) + 0.02 * zr : metric === 'roiSolo' ? z(Z.cS(x.roiSolo), Z.solo) : metric === 'true' ? 0.5 * zt + 0.5 * zm : 0.5 * zr + 0.5 * zm);
   }, 0) / r.c.length;
   // w = how many replay sets back this lineup's numbers; tier = how many re-tests it has survived
   const items = poolL.map((x, i) => ({ l: x.l, src: x.src, r: scr[i], sc: score(scr[i]), w: P, tier: 0 }));
@@ -3221,7 +3228,7 @@ function renderSim() {
     }
     const SET = BUILT ? { mine: B.mine, lineups: B.lineups } : { mine: R.mine, lineups: R.mineLineups };
     if (!BUILT && R.mineStale) note.innerHTML += `<div class="simnote"><b>You rebuilt your lineups after this run.</b> These results are for the previous set. Run the simulation again to score the new ones.</div>`;
-    if (BUILT) note.innerHTML += `<div class="simnote">Picked ${SET.lineups.length} of ${B.candidates} candidates${B.passes > 1 ? `, scored over ${B.passes} passes` : ''} (${B.swaps || 0} of them player-swap improvements) by <b>${({ roi: 'ROI (prizes split with expected duplicates)', top1: 'top 1% rate', win: 'win rate', cash: 'cash rate', winAdj: 'win rate (dupe-adjusted)', roiSolo: 'ROI if unique' })[B.metric] || 'ROI'}</b>${B.teams && B.teams.length ? `, stacking ${B.teams.join('/')}` : ''}${B.maxStack ? `, max ${B.maxStack} from a team` : ''}${B.maxGame ? `, max ${B.maxGame} from a game` : ''}${B.yoursCount ? ` (the pool included your ${B.yoursCount} Optimizer lineups; ${B.fromYours} made the cut${B.swappedIn ? `, ${B.swappedIn} of them after beating a pick in the fresh check` : ''})` : ''}${B.relaxed ? `. To fill all ${B.wanted} it had to loosen your limits (${['', 'one more shared player', 'more exposure and shared players', 'exposure and overlap limits lifted'][B.relaxed]})` : ''}${SET.lineups.length < B.wanted ? `. Only ${SET.lineups.length} fit your settings` : ''}. As in Gridlock, the candidate pool is fixed for a given slate and settings, while each run draws fresh replays and a fresh opponent field, so picks shift a little between runs rather than completely. The leaders are re-tested twice on new replays and fields before the final cut, so a lineup has to keep scoring well rather than get lucky once. The numbers below come from a separate check with its own field and ${(B.oosIters || 0).toLocaleString()} fresh replays: <b>${sgnPct(B.freshRoi)}</b> average ROI (robust ROI ${sgnPct(B.freshCap)}, which pays any top-0.1% finish as if it landed exactly there).${B.mineFreshRoi != null ? ` <b>Your Optimizer lineups in the same check: ${sgnPct(B.mineFreshRoi)}</b> (robust ${sgnPct(B.mineFreshCap)}).` : ''} The whole candidate pool averaged ${sgnPct(B.poolRoi)}.${B.shape ? `<br><b>Shape:</b> picks average ${B.shape.chalk.toFixed(1)} chalk players (20%+ owned) and ${B.shape.lev.toFixed(1)} leverage spots (under 8%), ${B.shape.own.toFixed(0)}% total ownership against the field's ${S.sim && S.sim.fieldAvg ? S.sim.fieldAvg.own.toFixed(0) + '%' : '—'}, and an expected <b>${(B.shape.dupes || 0).toFixed(1)}</b> other entrants holding the same lineup${B.shape.dupesMine != null ? ` (your Optimizer lineups: ${B.shape.dupesMine.toFixed(1)})` : ''}.${B.small ? ` Small field: the pool is built around the chalk, and ${B.shape.pivots != null ? B.shape.pivots.toFixed(1) : 0} spots per lineup on average swap a popular player for a look-alike (same position and salary range, similar ceiling, good game); the sim decides which swaps are worth it.${B.pivotList && B.pivotList.length ? ` Pivots considered: ${B.pivotList.slice(0, 6).map(([c, a]) => `${esc(c)} → ${a.map(esc).join(' / ')}`).join('; ')}.` : ''}` : ''}` : ''}${B.breadth === 'wide' && B.srcCounts ? (() => { const L = { base: 'standard builds', pivot: 'chalk pivots', yours: 'your lineups', swap: 'swaps', random: 'random-weight builds', contrarian: 'contrarian stacks', optimal: 'sim-optimal seeds', guided: 'sim-guided builds', wideswap: 'wide swaps' }; const offK = ['random', 'contrarian', 'optimal', 'guided', 'wideswap']; const off = offK.reduce((a, k) => a + (B.srcCounts[k] || 0), 0); const fmt = o => Object.entries(o).map(([k, v]) => `${v} ${L[k] || k}`).join(', '); return `<br><b>Wide search:</b> ${off} of ${SET.lineups.length} picks came from off-the-board sources (${fmt(B.srcCounts)}), from ${B.candidates.toLocaleString()} candidates scored (${fmt(B.srcPool)}).`; })() : ''}</div>`;
+    if (BUILT) note.innerHTML += `<div class="simnote">Picked ${SET.lineups.length} of ${B.candidates} candidates${B.passes > 1 ? `, scored over ${B.passes} passes` : ''} (${B.swaps || 0} of them player-swap improvements) by <b>${({ roi: 'ROI (prizes split with expected duplicates; half raw, half band-smoothed as in Gridlock, so a couple of lucky wins don’t decide it)', top1: 'top 1% rate', win: 'win rate', cash: 'cash rate', winAdj: 'win rate (dupe-adjusted)', roiSolo: 'ROI if unique' })[B.metric] || 'ROI'}</b>${B.teams && B.teams.length ? `, stacking ${B.teams.join('/')}` : ''}${B.maxStack ? `, max ${B.maxStack} from a team` : ''}${B.maxGame ? `, max ${B.maxGame} from a game` : ''}${B.yoursCount ? ` (the pool included your ${B.yoursCount} Optimizer lineups; ${B.fromYours} made the cut${B.swappedIn ? `, ${B.swappedIn} of them after beating a pick in the fresh check` : ''})` : ''}${B.relaxed ? `. To fill all ${B.wanted} it had to loosen your limits (${['', 'one more shared player', 'more exposure and shared players', 'exposure and overlap limits lifted'][B.relaxed]})` : ''}${SET.lineups.length < B.wanted ? `. Only ${SET.lineups.length} fit your settings` : ''}. As in Gridlock, the candidate pool is fixed for a given slate and settings, while each run draws fresh replays and a fresh opponent field, so picks shift a little between runs rather than completely. The leaders are re-tested twice on new replays and fields before the final cut, so a lineup has to keep scoring well rather than get lucky once. The numbers below come from a separate check with its own field and ${(B.oosIters || 0).toLocaleString()} fresh replays: <b>${sgnPct(B.freshRoi)}</b> average ROI (robust ROI ${sgnPct(B.freshCap)}, which pays any top-0.1% finish as if it landed exactly there).${B.mineFreshRoi != null ? ` <b>Your Optimizer lineups in the same check: ${sgnPct(B.mineFreshRoi)}</b> (robust ${sgnPct(B.mineFreshCap)}).` : ''} The whole candidate pool averaged ${sgnPct(B.poolRoi)}.${B.shape ? `<br><b>Shape:</b> picks average ${B.shape.chalk.toFixed(1)} chalk players (20%+ owned) and ${B.shape.lev.toFixed(1)} leverage spots (under 8%), ${B.shape.own.toFixed(0)}% total ownership against the field's ${S.sim && S.sim.fieldAvg ? S.sim.fieldAvg.own.toFixed(0) + '%' : '—'}, and an expected <b>${(B.shape.dupes || 0).toFixed(1)}</b> other entrants holding the same lineup${B.shape.dupesMine != null ? ` (your Optimizer lineups: ${B.shape.dupesMine.toFixed(1)})` : ''}.${B.small ? ` Small field: the pool is built around the chalk, and ${B.shape.pivots != null ? B.shape.pivots.toFixed(1) : 0} spots per lineup on average swap a popular player for a look-alike (same position and salary range, similar ceiling, good game); the sim decides which swaps are worth it.${B.pivotList && B.pivotList.length ? ` Pivots considered: ${B.pivotList.slice(0, 6).map(([c, a]) => `${esc(c)} → ${a.map(esc).join(' / ')}`).join('; ')}.` : ''}` : ''}` : ''}${B.breadth === 'wide' && B.srcCounts ? (() => { const L = { base: 'standard builds', pivot: 'chalk pivots', yours: 'your lineups', swap: 'swaps', random: 'random-weight builds', contrarian: 'contrarian stacks', optimal: 'sim-optimal seeds', guided: 'sim-guided builds', wideswap: 'wide swaps' }; const offK = ['random', 'contrarian', 'optimal', 'guided', 'wideswap']; const off = offK.reduce((a, k) => a + (B.srcCounts[k] || 0), 0); const fmt = o => Object.entries(o).map(([k, v]) => `${v} ${L[k] || k}`).join(', '); return `<br><b>Wide search:</b> ${off} of ${SET.lineups.length} picks came from off-the-board sources (${fmt(B.srcCounts)}), from ${B.candidates.toLocaleString()} candidates scored (${fmt(B.srcPool)}).`; })() : ''}</div>`;
     const rows = SET.mine.map((r, i) => ({ ...r, i, l: SET.lineups[i], proj: SET.lineups[i].reduce((a, p, j) => a + p.proj * (site.showdown && j === 0 ? 1.5 : 1), 0) }));
     const CT = R.contests; const val = (r, k) => { if (k === 'i') return -r.i; const m = /^c(\d+)\.(\w+)$/.exec(k); return m ? (r.c[+m[1]] ? r.c[+m[1]][m[2]] : null) : r[k]; };
     const avg = k => rows.reduce((a, r) => a + val(r, k), 0) / rows.length;
