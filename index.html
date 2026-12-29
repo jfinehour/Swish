@@ -561,7 +561,7 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
     <div class="outwrap" id="lsOutwrap" hidden><textarea class="out" id="lsOutText" readonly aria-label="Late swap CSV"></textarea></div>
   </section>
 </div>
-<p class="ver" id="ver">Swish v52</p>
+<p class="ver" id="ver">Swish v53</p>
 <div class="drop" id="drop" hidden>Drop salary or projection CSV</div>
 
 <script>
@@ -2893,10 +2893,10 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
   if (!poolL.length) throw new Error(allowedSet ? `No candidate lineups fit with ${STACK_MIN}+ players from ${allowed.join('/')} under your settings.` : 'No candidate lineups fit your Optimizer settings.');
   const keysOf = L => L.map(l => l.map(p => p.key));
   const metric = ({ avgroi: 'roi', blend: 'roi', true: 'roi', winSolo: 'win' })[st.rankBy] || st.rankBy || 'roi';
-  msg(`Stage 1 of 4: scoring ${poolL.length.toLocaleString()} candidates in the contest simulation${P > 1 ? ` (${P} passes, each with its own field and replays)` : ''}…`);
+  msg(`Stage 1 of 5: scoring ${poolL.length.toLocaleString()} candidates in the contest simulation${P > 1 ? ` (${P} passes, each with its own field and replays)` : ''}…`);
   const passSims = [sim], passFields = [field];
   for (let pp = 1; pp < P; pp++) {
-    msg(`Stage 1 of 4: preparing pass ${pp + 1} of ${P}…`);
+    msg(`Stage 1 of 5: preparing pass ${pp + 1} of ${P}…`);
     passSims.push(await simulateScores(simPool, { iters, seed: runSeed + 1000 * pp, teamW: (st.teamCorr ?? 3) / 100, gameW: (st.paceCorr ?? 2) / 100, usageW: (st.usageCorr ?? 65) / 100, vegas: vmap }));
     passFields.push(await buildField(S.site, fieldPool, { seed: (runSeed % 100000) + 7 + pp, entries: maxEntries, sharpShare: (st.sharp ?? 35) / 100 }));
   }
@@ -2996,7 +2996,7 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
     return out;
   };
   const F1 = Math.max(200, Math.min(600, 10 * N)), F2 = Math.max(60, Math.min(300, 4 * N));
-  msg(`Stage 2 of 4: re-testing the top ${Math.min(F1, items.length)} on a second field and fresh replays…`);
+  msg(`Stage 2 of 5: re-testing the top ${Math.min(F1, items.length)} on a second field and fresh replays…`);
   const ctxB = await mkCtx(1, iters);
   // Your Optimizer lineups always get the same re-tests as the leaders, so none is dropped on one noisy
   // first screen: each one then competes for a spot on as much evidence as the sim-built picks.
@@ -3006,7 +3006,7 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
     const best = items.slice().sort(byRank).slice(0, wide ? 40 : 14), fresh = [];
     for (const x of best) for (const nb of neighbors(x.l)) { const g = sigOf(nb); if (!sigs.has(g)) { sigs.add(g); fresh.push(nb); } }
     if (!fresh.length) break;
-    msg(`Stage 2 of 4: improving the best lineups with ${fresh.length.toLocaleString()} simulation-checked player swaps (round ${round} of 2)…`);
+    msg(`Stage 2 of 5: improving the best lineups with ${fresh.length.toLocaleString()} simulation-checked player swaps (round ${round} of 2)…`);
     const rr = await evalMany(keysOf(fresh), 75 + (round - 1) * 5, 78 + (round - 1) * 5);
     const add2 = fresh.map((l, k) => ({ l, src: wide ? 'wideswap' : 'swap', r: rr[k], sc: score(rr[k]), w: P, tier: 0 }));
     // only swaps that look competitive on the first replays earn the second look
@@ -3015,8 +3015,14 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
     items.push(...add2);
   }
   { const top = withYours(items.filter(x => x.tier >= 1).sort(byRank).slice(0, F2)), itC = Math.min(6000, iters * 3);
-    msg(`Stage 3 of 4: final re-test of the top ${top.length} on ${itC.toLocaleString()} more replays and a third field…`);
+    msg(`Stage 3 of 5: re-testing the top ${top.length} on ${itC.toLocaleString()} more replays and a third field…`);
     await refine(top, await mkCtx(2, itC), 85, 89); }
+  // Stage 4: final check. The leaders (three times the set, at least 60) and all your Optimizer lineups are
+  // re-scored on a fourth field and the longest run of fresh replays, and the picks are chosen on everything
+  // each has run. Their reported numbers then come from a separate check none of them was picked on.
+  { const fins = withYours(items.slice().sort(byRank).slice(0, Math.max(60, 3 * N))), itF = Math.min(6000, Math.max(3000, iters * 3));
+    msg(`Stage 4 of 5: final check of the top ${fins.length} on ${itF.toLocaleString()} fresh replays and a fourth field…`);
+    await refine(fins, await mkCtx(3, itF), 89, 91); }
   const ranked = items.slice().sort(byRank);
   // Selection (as in Gridlock): players with a min exposure are filled first, then picks go down the
   // ranking under your max exposure and min unique; if that can't fill the set, the limits loosen in
@@ -3048,38 +3054,14 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
   for (let k = 0; k < steps.length && picked.length < N; k++) { if (k > 0) relaxed = k; pass(steps[k][0], Math.min(site.size - 1, steps[k][1])); }
   // Stage 3: out-of-sample check on a separate fixed field and replays with 3x the runs; the
   // picks are then ordered by that check, since the search ranking carries its own luck.
-  msg(`Stage 4 of 4: checking the ${picked.length} picks${mineNow.length ? ' and your lineups' : ''} on a fresh field and fresh replays…`);
+  msg(`Stage 5 of 5: checking the ${picked.length} picks${mineNow.length ? ' and your lineups' : ''} on a fresh field and fresh replays…`);
   const oosField = await buildField(S.site, fieldPool, { seed: (runSeed % 100000) + 99, entries: maxEntries, sharpShare: (st.sharp ?? 35) / 100, onProgress: f => simProgress({ from: 89, to: 92 }, f) });
   const simC = await simulateScores(simPool, { iters: Math.min(4000, iters * 3), seed: runSeed + 202, teamW: (st.teamCorr ?? 3) / 100, gameW: (st.paceCorr ?? 2) / 100, usageW: (st.usageCorr ?? 65) / 100, vegas: vmap });
   const both = await contestSimMulti(S.site, simC, keysOf(picked.map(x => x.l).concat(mineNow)), oosField, contests, f => simProgress({ from: 92, to: 100 }, f));
   let val = both.slice(0, picked.length); const mineVal = both.slice(picked.length);
   // order by everything known about each pick: its search re-tests plus this check
   const wO = Math.min(4000, iters * 3) / iters, fin = picked.map((x, i) => score(mergeR(val[i], x.r, wO, x.w)));
-  // Your Optimizer lineups had the same fresh check. One that beats a pick on everything known about it
-  // (its search record plus this check, weighed the same way as the picks) takes that pick's place,
-  // as long as your exposure, min unique and min exposure limits still hold. The goal is the best EV
-  // set, whichever side a lineup came from.
-  let swappedIn = 0;
-  { const itemBy = new Map(items.map(x => [sigOf(x.l), x])), pickedSig = new Set(picked.map(x => sigOf(x.l)));
-    const capMul = relaxed >= 3 ? 99 : relaxed >= 2 ? 1.3 : 1, shareMax = Math.min(site.size - 1, steps[relaxed][1]);
-    const minP = pool.filter(p => p.minExp > 0).map(p => ({ key: p.key, need: Math.ceil(p.minExp / 100 * N - 1e-9) }));
-    const ch = mineNow.map((l, k) => { const g = sigOf(l), it = itemBy.get(g); return { l, g, v: mineVal[k], it, f: it ? score(mergeR(mineVal[k], it.r, wO, it.w)) : score(mineVal[k]) }; })
-      .filter(c => !pickedSig.has(c.g)).sort((a, b) => b.f - a.f);
-    for (const c of ch) {
-      const worst = fin.map((f, i) => i).sort((i, j) => fin[i] - fin[j]);
-      let done = false;
-      for (const wi of worst) {
-        if (fin[wi] >= c.f) break;
-        const rest = picked.filter((_, i) => i !== wi), cnt = {}; rest.forEach(x => x.l.forEach(p => cnt[p.key] = (cnt[p.key] || 0) + 1));
-        if (c.l.some(p => (cnt[p.key] || 0) >= (capMul >= 99 ? N : Math.ceil(cap0(p) * capMul)))) continue;
-        const ks = new Set(c.l.map(p => p.key));
-        if (rest.some(y => y.l.filter(p => ks.has(p.key)).length > shareMax)) continue;
-        if (minP.some(m => (cnt[m.key] || 0) + (ks.has(m.key) ? 1 : 0) < Math.min(m.need, picked.filter(x => x.l.some(q => q.key === m.key)).length))) continue;
-        picked[wi] = c.it || { l: sd ? c.l : fixSlots(site, c.l), src: 'yours', r: c.v, w: wO, tier: 0 }; val[wi] = c.v; fin[wi] = c.f; swappedIn++; done = true; break;
-      }
-      if (!done && fin.every(f => f >= c.f)) break;
-    }
-  }
+  const swappedIn = 0;
   const ord = picked.map((_, i) => i).sort((i, j) => fin[j] - fin[i]);
   const lineups = ord.map(i => picked[i].l); val = ord.map(i => val[i]); const inSample = ord.map(i => picked[i].r);
   const avgOf = (arr, f) => arr.length ? arr.reduce((a, r) => a + f(r), 0) / arr.length : null;
