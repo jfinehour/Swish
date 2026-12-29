@@ -561,7 +561,7 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
     <div class="outwrap" id="lsOutwrap" hidden><textarea class="out" id="lsOutText" readonly aria-label="Late swap CSV"></textarea></div>
   </section>
 </div>
-<p class="ver" id="ver">Swish v51</p>
+<p class="ver" id="ver">Swish v52</p>
 <div class="drop" id="drop" hidden>Drop salary or projection CSV</div>
 
 <script>
@@ -2998,7 +2998,10 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
   const F1 = Math.max(200, Math.min(600, 10 * N)), F2 = Math.max(60, Math.min(300, 4 * N));
   msg(`Stage 2 of 4: re-testing the top ${Math.min(F1, items.length)} on a second field and fresh replays…`);
   const ctxB = await mkCtx(1, iters);
-  await refine(items.slice().sort(byRank).slice(0, F1), ctxB, 71, 75);
+  // Your Optimizer lineups always get the same re-tests as the leaders, so none is dropped on one noisy
+  // first screen: each one then competes for a spot on as much evidence as the sim-built picks.
+  const withYours = xs => { const set = new Set(xs); items.forEach(x => { if (yours.has(sigOf(x.l))) set.add(x); }); return [...set]; };
+  await refine(withYours(items.slice().sort(byRank).slice(0, F1)), ctxB, 71, 75);
   for (let round = 1; round <= 2; round++) {
     const best = items.slice().sort(byRank).slice(0, wide ? 40 : 14), fresh = [];
     for (const x of best) for (const nb of neighbors(x.l)) { const g = sigOf(nb); if (!sigs.has(g)) { sigs.add(g); fresh.push(nb); } }
@@ -3011,7 +3014,7 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
     await refine(add2.filter(x => x.sc >= bar), ctxB, 78 + (round - 1) * 5, 80 + (round - 1) * 5);
     items.push(...add2);
   }
-  { const top = items.filter(x => x.tier >= 1).sort(byRank).slice(0, F2), itC = Math.min(6000, iters * 3);
+  { const top = withYours(items.filter(x => x.tier >= 1).sort(byRank).slice(0, F2)), itC = Math.min(6000, iters * 3);
     msg(`Stage 3 of 4: final re-test of the top ${top.length} on ${itC.toLocaleString()} more replays and a third field…`);
     await refine(top, await mkCtx(2, itC), 85, 89); }
   const ranked = items.slice().sort(byRank);
