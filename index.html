@@ -491,7 +491,7 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
         <div class="two">
           <div class="field"><label for="bestN">Lineups to keep</label><input type="number" id="bestN" min="1" max="150" value="20"></div>
           <div class="field"><label for="sbStack">Max stack size</label><input type="number" id="sbStack" min="2" max="8" value="4"></div>
-          <div class="field"><label for="sbGameMax">Max from one game</label><select id="sbGameMax" class="sel"><option value="auto" selected>Auto</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="any">Any</option></select></div>
+          <div class="field"><label for="sbGameMax">Max from one game</label><select id="sbGameMax" class="sel"><option value="auto" selected>Auto</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="any">Any</option></select></div>
         </div>
         <div class="field"><label for="sbBreadth">Search breadth</label><select id="sbBreadth" class="sel"><option value="normal" selected>Normal</option><option value="wide">Wide (off-the-board lineups, slower)</option></select>
           <span class="hint">Wide adds random-weight builds, contrarian stacks, sim-guided builds, this run's sim-optimal lineups and two-player swaps.</span></div>
@@ -500,7 +500,7 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
         <div class="field"><label for="rankBy">Pick by</label><select id="rankBy" class="sel"><option value="roi" selected>ROI</option><option value="top1">Top 1% rate</option><option value="win">Win rate</option><option value="cash">Cash rate</option><option value="winAdj">Win rate (dupe-adjusted)</option><option value="roiSolo">ROI if unique</option></select>
           <span class="hint">ROI splits each prize with the expected copies of your exact lineup, which is how popular lineups cost you. Win rate (dupe-adjusted) splits first place the same way. ROI if unique pays as if no one else had it. In contests over 2,500 entries the search ranks by robust ROI (finishes above the top 0.1% paid as if they landed there) so a few lucky wins can't decide the picks.</span></div>
         <div class="field"><span class="flabel">Teams to stack</span><div class="chips" id="sbTeams"></div>
-          <span class="hint">Pick teams to make every lineup carry at least 3 players from one of them. Max stack size caps how many any one team can have. Max from one game (Auto: 6 on two- and three-game slates, no limit on bigger ones) keeps a set from going all in on one game environment.</span></div>
+          <span class="hint">Pick teams to make every lineup carry at least 3 players from one of them. Max stack size caps how many any one team can have. Max from one game (Auto: 6 on two-game slates, 5 on three-game slates, 4 on bigger ones) keeps a set from going all in on one game environment.</span></div>
         <span class="hint" style="font-size:12px;color:var(--muted)">Follows your Optimizer locks, excludes, max per team, min salary, min unique and max exposure.</span>
       </div>
       <div class="build"><button class="btn primary" id="bestBtn">Build best simmed lineups</button></div>
@@ -561,7 +561,7 @@ table.carry td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
     <div class="outwrap" id="lsOutwrap" hidden><textarea class="out" id="lsOutText" readonly aria-label="Late swap CSV"></textarea></div>
   </section>
 </div>
-<p class="ver" id="ver">Swish v54</p>
+<p class="ver" id="ver">Swish v55</p>
 <div class="drop" id="drop" hidden>Drop salary or projection CSV</div>
 
 <script>
@@ -2779,8 +2779,11 @@ async function buildBestLineups({ site, st, pool, fieldPool, simPool, sim, opt, 
   // on two modest same-game links, pace and overtime, whose true sizes aren't known closely: on a
   // two-game test slate the share of 7-1 picks went from 0 to half the set as those were switched on.
   // Auto caps those slates at 6 from one game, so a set doesn't hinge on that one assumption.
+  // In NBA scores in one game barely move together (teammates share the ball), so 5+ from one game on a
+  // bigger slate is mostly the search chasing noise: tested on past slates, capping 4+ game slates at 4
+  // scored as well or better on independent replays (4 games: +68% vs +51%), and three-game slates at 5.
   const nGames = new Set(pool.map(p => p.game)).size;
-  const maxGame = sd ? 0 : st.sbGameMax === 'any' ? 0 : +st.sbGameMax > 0 ? +st.sbGameMax : nGames <= 3 ? 6 : 0;
+  const maxGame = sd ? 0 : st.sbGameMax === 'any' ? 0 : +st.sbGameMax > 0 ? +st.sbGameMax : nGames <= 2 ? 6 : nGames === 3 ? 5 : 4;
   const allowed = (st.sbTeams || []).filter(t => pool.some(p => p.team === t)), allowedSet = allowed.length ? new Set(allowed) : null;
   const STACK_MIN = 3; // with teams picked, every lineup carries at least 3 players from one of them
   const ownL = p => p.ownLarge != null ? p.ownLarge : (p.own || 0);
